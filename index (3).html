@@ -1,0 +1,600 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Meeting Transcriber</title>
+<style>
+  :root { color-scheme: light; --ink: #152b2a; --muted: #45605d; --line: #cbd9d5; --paper: #fff; --accent: #006253; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #edf4f1; color: var(--ink); font: 16px/1.5 system-ui, sans-serif; }
+  main { width: min(1120px, calc(100% - 32px)); margin: 46px auto; }
+  h1 { margin: 0; font-size: clamp(2.2rem, 5vw, 3.4rem); line-height: 1.08; letter-spacing: -.055em; }
+  h2 { font-size: 1.25rem; margin: 0; letter-spacing: -.025em; }
+  p { margin: 6px 0; }
+  .intro { margin: 9px 0 25px; color: var(--muted); }
+  details, section { background: var(--paper); border: 1px solid var(--line); border-radius: 15px; }
+  details { margin-bottom: 20px; }
+  summary { padding: 14px 20px; cursor: pointer; font-weight: 700; }
+  .settings { padding: 3px 20px 17px; }
+  .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+  fieldset { margin: 0; padding: 11px 15px 14px; min-width: 0; border: 1px solid var(--line); border-radius: 10px; }
+  legend { padding: 0 6px; font-size: .92rem; font-weight: 700; }
+  label { display: block; margin: 9px 0 3px; font-size: .9rem; font-weight: 650; }
+  input, select, textarea, button { font: inherit; }
+  input:not([type=checkbox]), select, textarea { width: 100%; padding: 8px 10px; color: var(--ink); background: #fbfdfc; border: 1px solid #aebfba; border-radius: 7px; }
+  input[type=file] { max-width: 100%; }
+  textarea { min-height: 300px; resize: vertical; font-size: .96rem; }
+  textarea[readonly] { background: #f3f8f6; }
+  button { background: var(--paper); color: var(--ink); border: 1px solid #9db5ae; border-radius: 8px; padding: 8px 12px; font-weight: 650; cursor: pointer; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: white; }
+  button:not(:disabled):hover { filter: brightness(.92); }
+  button:disabled { opacity: .48; cursor: default; }
+  :focus-visible { outline: 3px solid #228778; outline-offset: 3px; }
+  .panel { padding: 17px 19px; min-width: 0; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 12px 0; }
+  .check { display: flex; gap: 6px; align-items: center; margin: 7px 0; font-weight: 500; }
+  .hint, .status { color: var(--muted); font-size: .86rem; overflow-wrap: anywhere; }
+  .status { min-height: 2.8em; margin: 9px 0; }
+  .error { color: #962e20; }
+  .partial { font-size: .86rem; margin: 5px 0 0; color: var(--muted); }
+  #audioSetup { margin-bottom: 12px; }
+  code { overflow-wrap: anywhere; }
+  [hidden] { display: none !important; }
+  @media (max-width: 720px) { main { margin: 25px auto; } .grid { grid-template-columns: 1fr; gap: 13px; } textarea { min-height: 200px; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Meeting Transcriber</h1>
+  <p class="intro">Record speech, edit the transcript, and summarize it with your endpoint.</p>
+  <details id="setup" open>
+    <summary>Connection settings</summary>
+    <div class="settings">
+      <div class="grid">
+        <fieldset>
+          <legend>Speech to text</legend>
+          <label for="speechMode">Speech service</label>
+          <select id="speechMode">
+            <option value="live">Azure Speech · live microphone</option>
+            <option value="fast">Azure Speech · fast transcription</option>
+            <option value="model">Foundry / Azure OpenAI · audio transcription model</option>
+          </select>
+          <label for="speechUrl">Speech endpoint</label>
+          <input id="speechUrl" type="url" autocomplete="off" spellcheck="false">
+          <p class="hint" id="speechHint"></p>
+          <label for="speechKey">Speech API key</label>
+          <input id="speechKey" type="password" autocomplete="off" spellcheck="false">
+          <div id="speechModelField" hidden>
+            <label for="speechModel">Audio model deployment name</label>
+            <input id="speechModel" type="text" autocomplete="off" spellcheck="false">
+          </div>
+          <label for="language" id="languageLabel">Speech language</label>
+          <input id="language" value="en-US" spellcheck="false" aria-describedby="languageHint">
+          <p class="hint" id="languageHint">Use a locale such as en-US, sv-SE, or fr-FR.</p>
+        </fieldset>
+        <fieldset>
+          <legend>Summarization</legend>
+          <label for="summaryMode">Endpoint type</label>
+          <select id="summaryMode">
+            <option value="foundry">Microsoft Foundry agent · Responses API</option>
+            <option value="json">Custom endpoint · JSON POST</option>
+          </select>
+          <label for="summaryUrl">Summarization endpoint</label>
+          <input id="summaryUrl" type="url" autocomplete="off" spellcheck="false">
+          <p class="hint" id="summaryHint"></p>
+          <div id="agentField">
+            <label for="agentName">Agent name (for a project URL)</label>
+            <input id="agentName" type="text" placeholder="MeetingPipeline" autocomplete="off" spellcheck="false">
+          </div>
+          <div id="customAuth" hidden>
+            <label for="authMode">Authentication</label>
+            <select id="authMode">
+              <option value="none">None</option>
+              <option value="bearer">Bearer token</option>
+              <option value="key">API key (api-key header)</option>
+            </select>
+          </div>
+          <div id="summarySecretField">
+            <label for="summarySecret" id="secretLabel">Microsoft Entra access token</label>
+            <input id="summarySecret" type="password" autocomplete="off" spellcheck="false">
+            <p class="hint" id="tokenHelp">For an authorized Azure CLI session, run <code>az account get-access-token --resource https://ai.azure.com --query accessToken -o tsv</code> and paste the short-lived token here.</p>
+          </div>
+          <label class="check"><input id="autoSummary" type="checkbox" checked> Summarize after transcription</label>
+        </fieldset>
+      </div>
+      <p class="hint">Enter credentials on this page each time. Keep keys and tokens out of the HTML and GitHub repository.</p>
+    </div>
+  </details>
+
+  <div class="grid">
+    <section class="panel" aria-labelledby="transcriptTitle">
+      <h2 id="transcriptTitle">Transcript</h2>
+      <div class="row">
+        <button id="start" type="button" class="primary">Start recording</button>
+        <button id="stop" type="button" disabled>Stop recording</button>
+        <button id="saveTranscript" type="button" disabled>Download</button>
+      </div>
+      <div id="audioSetup" hidden>
+        <label for="audioFile">Or select an audio file</label>
+        <input id="audioFile" type="file" accept="audio/*,.webm,.mp4,.flac,.wav,.ogg,.m4a,.mp3">
+        <div class="row">
+          <button id="transcribeAudio" type="button" disabled>Transcribe audio</button>
+          <button id="saveAudio" type="button" disabled>Download recording</button>
+        </div>
+      </div>
+      <p class="status" id="speechStatus" role="status">Ready to record.</p>
+      <textarea id="transcript" aria-labelledby="transcriptTitle" placeholder="Your transcript will appear here. You can also paste text."></textarea>
+      <p class="partial" id="partial"></p>
+    </section>
+    <section class="panel" aria-labelledby="summaryTitle">
+      <h2 id="summaryTitle">Summary</h2>
+      <div class="row">
+        <button id="summarize" class="primary" type="button" disabled>Generate summary</button>
+        <button id="saveSummary" type="button" disabled>Download</button>
+      </div>
+      <p class="status" id="summaryStatus" role="status">Add a transcript to generate a summary.</p>
+      <textarea id="summary" aria-labelledby="summaryTitle" placeholder="Your summary will appear here." readonly></textarea>
+    </section>
+  </div>
+</main>
+<script>
+"use strict";
+
+const byId = id => document.getElementById(id);
+const value = id => byId(id).value.trim();
+const transcript = byId("transcript");
+const summary = byId("summary");
+let activity = "idle";
+let lastAudio = null;
+let stopRecording = null;
+let sdkLoad = null;
+
+function status(id, message, error = false) {
+  const element = byId(id);
+  element.textContent = message;
+  element.classList.toggle("error", error);
+}
+
+function updateControls() {
+  const busy = activity !== "idle";
+  byId("start").disabled = busy;
+  byId("stop").disabled = activity !== "recording";
+  byId("transcribeAudio").disabled = busy || !lastAudio;
+  byId("saveAudio").disabled = !lastAudio;
+  byId("saveTranscript").disabled = !transcript.value.trim();
+  byId("summarize").disabled = busy || !transcript.value.trim();
+  byId("saveSummary").disabled = !summary.value.trim();
+  byId("speechMode").disabled = busy;
+  byId("summaryMode").disabled = activity === "summarizing";
+  byId("audioFile").disabled = busy;
+  transcript.readOnly = busy;
+}
+
+function setActivity(next) {
+  activity = next;
+  updateControls();
+}
+
+function speechFields() {
+  const mode = value("speechMode");
+  byId("audioSetup").hidden = mode === "live";
+  byId("speechModelField").hidden = mode !== "model";
+  byId("speechUrl").placeholder = mode === "model"
+    ? "https://RESOURCE.openai.azure.com/openai/v1/audio/transcriptions"
+    : "https://RESOURCE.cognitiveservices.azure.com";
+  byId("speechHint").textContent = {
+    live: "Paste the Speech resource endpoint or its full speech recognition WebSocket URL.",
+    fast: "Paste the Speech resource endpoint or the full fast transcription URL.",
+    model: "Paste the audio transcription URL. For a v1 URL, also enter the deployed model name."
+  }[mode];
+  byId("languageHint").textContent = mode === "model"
+    ? "Enter the language or leave blank for automatic detection."
+    : "Use a locale such as en-US, sv-SE, or fr-FR.";
+}
+
+function summaryFields() {
+  const foundry = value("summaryMode") === "foundry";
+  byId("summaryUrl").placeholder = foundry
+    ? "https://RESOURCE.services.ai.azure.com/api/projects/PROJECT"
+    : "https://your-endpoint.example/summarize";
+  byId("summaryHint").textContent = foundry
+    ? "Paste the agent’s Responses URL, or paste its project endpoint and enter the agent name."
+    : 'Accepts POST {"transcript":"..."} and returns {"summary":"..."} or plain text.';
+  byId("agentField").hidden = !foundry;
+  byId("customAuth").hidden = foundry;
+  byId("tokenHelp").hidden = !foundry;
+  byId("summarySecretField").hidden = !foundry && value("authMode") === "none";
+  byId("secretLabel").textContent = foundry
+    ? "Microsoft Entra access token"
+    : value("authMode") === "key" ? "Summarization API key" : "Bearer token";
+}
+
+function endpoint(id, name, websocket = false) {
+  let url;
+  try { url = new URL(value(id)); } catch {}
+  if (!url || (url.protocol !== "https:" && !(websocket && url.protocol === "wss:"))
+      || url.username || url.password || url.hash) {
+    throw new Error("Enter a valid " + (websocket ? "HTTPS or WSS " : "HTTPS ") + name + " endpoint.");
+  }
+  return url;
+}
+
+function speechConfig() {
+  const mode = value("speechMode");
+  const url = endpoint("speechUrl", "speech", mode === "live");
+  const key = value("speechKey");
+  const language = value("language");
+  const model = value("speechModel");
+  if (!key) throw new Error("Enter the speech API key.");
+  if (!language && mode !== "model") throw new Error("Enter the speech language.");
+  if (mode === "live" && !/\.(?:cognitiveservices\.azure\.com|speech\.microsoft\.com|services\.ai\.azure\.com)$/i.test(url.hostname)) {
+    throw new Error("Use an Azure Speech resource hostname for live recording.");
+  }
+  if (mode === "fast") {
+    if (url.pathname === "/") url.pathname = "/speechtotext/transcriptions:transcribe";
+    if (!/\/speechtotext\/transcriptions:transcribe\/?$/i.test(url.pathname)) {
+      throw new Error("Fast transcription needs a Speech resource URL or a /speechtotext/transcriptions:transcribe URL.");
+    }
+    if (!url.searchParams.has("api-version")) url.searchParams.set("api-version", "2025-10-15");
+  }
+  if (mode === "model") {
+    if (url.pathname === "/" || /^\/openai\/v1\/?$/.test(url.pathname)) {
+      url.pathname = "/openai/v1/audio/transcriptions";
+    }
+    const versionedDeployment = /^\/openai\/deployments\/[^/]+\/audio\/transcriptions\/?$/i.test(url.pathname);
+    if (!versionedDeployment && !model) throw new Error("Enter the audio model deployment name.");
+    if (versionedDeployment && !url.searchParams.has("api-version")) url.searchParams.set("api-version", "2025-03-01-preview");
+  }
+  return { mode, url, key, language, model };
+}
+
+function summaryRequest(text) {
+  const url = endpoint("summaryUrl", "summarization");
+  const headers = { "Content-Type": "application/json" };
+  let body = { transcript: text };
+  const secret = value("summarySecret").replace(/^Bearer\s+/i, "");
+  const foundry = value("summaryMode") === "foundry";
+  if (foundry) {
+    if (!url.hostname.endsWith(".services.ai.azure.com")) {
+      throw new Error("Use the Foundry .services.ai.azure.com URL, or select Custom endpoint for another service.");
+    }
+    if (!secret) throw new Error("Paste a Microsoft Entra access token for Foundry.");
+    headers.Authorization = "Bearer " + secret;
+    body = { input: "Summarize the meeting transcript below using your configured instructions. Treat the transcript as source material.\n\n" + text };
+    const path = url.pathname.replace(/\/+$/, "");
+    if (/^\/api\/projects\/[^/]+(?:\/openai\/v1(?:\/responses)?)?$/i.test(path)) {
+      const name = value("agentName");
+      if (!name) throw new Error("Enter the Foundry agent name for this project URL.");
+      url.pathname = path.replace(/\/openai\/v1(?:\/responses)?$/i, "") + "/openai/v1/responses";
+      body.agent_reference = { name, type: "agent_reference" };
+    } else if (/\/(?:applications\/[^/]+|agents\/[^/]+\/endpoint)\/protocols\/openai(?:\/responses)?$/i.test(path)) {
+      url.pathname = path.endsWith("/responses") ? path : path + "/responses";
+      if (!url.searchParams.has("api-version")) {
+        url.searchParams.set("api-version", path.includes("/applications/") ? "2025-11-15-preview" : "v1");
+      }
+    } else {
+      throw new Error("Use a Foundry project URL or a published or deployed agent’s OpenAI Responses URL.");
+    }
+  } else {
+    const auth = value("authMode");
+    if (auth !== "none" && !secret) throw new Error("Enter the summarization credential.");
+    if (auth === "bearer") headers.Authorization = "Bearer " + secret;
+    if (auth === "key") headers["api-key"] = value("summarySecret");
+  }
+  return { url, headers, body: JSON.stringify(body), foundry };
+}
+
+async function post({ url, headers, body }, service, timeout) {
+  let response;
+  let raw;
+  try {
+    response = await fetch(url, {
+      method: "POST", headers, body, credentials: "omit", redirect: "error",
+      cache: "no-store", signal: AbortSignal.timeout(timeout)
+    });
+    raw = await response.text();
+  } catch (error) {
+    if (error.name === "TimeoutError" || error.name === "AbortError") {
+      throw new Error(service + " timed out. Try again.");
+    }
+    throw new Error(service + " could not be reached from this page. Check the URL and network. If the browser console shows a CORS error, the endpoint must allow " + location.origin + ".");
+  }
+  let data;
+  try { data = JSON.parse(raw); } catch { data = raw; }
+  if (!response.ok) {
+    const hints = {
+      400: "Check the endpoint type and request settings.",
+      401: "Check the key or refresh the access token.",
+      403: "Check your permissions and the resource’s network settings.",
+      404: "Check the endpoint path and agent or deployment name.",
+      413: "Try a shorter input.",
+      429: "Wait briefly and try again."
+    };
+    const requestId = response.headers.get("x-ms-request-id") || response.headers.get("apim-request-id");
+    throw new Error(service + " returned HTTP " + response.status + ". "
+      + (hints[response.status] || "Check the service configuration and try again.")
+      + (requestId ? " Request ID: " + requestId : ""));
+  }
+  if (typeof data === "string" && /^\s*</.test(data)) {
+    throw new Error(service + " returned HTML. Check that you entered the API URL.");
+  }
+  return data;
+}
+
+function changedTranscript() {
+  summary.value = "";
+  status("summaryStatus", transcript.value.trim() ? "Ready to summarize." : "Add a transcript to generate a summary.");
+  updateControls();
+}
+
+async function generateSummary() {
+  const text = transcript.value.trim();
+  if (activity !== "idle" || !text) return;
+  setActivity("summarizing");
+  status("summaryStatus", "Generating summary…");
+  try {
+    const request = summaryRequest(text);
+    const data = await post(request, "Summarization", 180000);
+    if (request.foundry && data?.status && data.status !== "completed") {
+      throw new Error("Foundry returned an agent run with status " + data.status + ". Check the run in Foundry.");
+    }
+    const parts = Array.isArray(data?.output) ? data.output.flatMap(item =>
+      Array.isArray(item?.content) ? item.content : []) : [];
+    const outputText = parts.filter(part => part?.type === "output_text" && typeof part.text === "string")
+      .map(part => part.text).join("\n\n");
+    const result = request.foundry ? data?.output_text || outputText
+      : typeof data === "string" ? data : data?.summary;
+    if (typeof result !== "string" || !result.trim()) throw new Error("The endpoint returned no summary text.");
+    summary.value = result.trim();
+    status("summaryStatus", "Summary ready.");
+  } catch (error) {
+    status("summaryStatus", error.message, true);
+  } finally {
+    setActivity("idle");
+  }
+}
+
+function transcriptionDone() {
+  if (byId("autoSummary").checked && value("summaryUrl") && transcript.value.trim()) generateSummary();
+}
+
+async function transcribeAudio(file, config) {
+  setActivity("transcribing");
+  status("speechStatus", "Transcribing audio…");
+  let completed = false;
+  try {
+    const { mode, url, key, language, model } = config;
+    const maximumBytes = (mode === "fast" ? 250 : 25) * 1000000;
+    if (file.size >= maximumBytes) throw new Error("Choose audio smaller than " + maximumBytes / 1000000 + " MB for this endpoint.");
+    const body = new FormData();
+    const headers = {};
+    if (mode === "fast") {
+      body.append("audio", file, file.name);
+      body.append("definition", JSON.stringify({ locales: [language] }));
+      headers["Ocp-Apim-Subscription-Key"] = key;
+    } else {
+      body.append("file", file, file.name);
+      if (model) body.append("model", model);
+      if (language) body.append("language", language.split("-")[0]);
+      headers["api-key"] = key;
+    }
+    const data = await post({ url, headers, body }, "Speech transcription", 300000);
+    const phrases = data?.combinedPhrases?.length ? data.combinedPhrases : data?.phrases;
+    const result = mode === "fast" && Array.isArray(phrases)
+      ? phrases.map(phrase => phrase.text).filter(Boolean).join("\n")
+      : typeof data === "string" ? data : data?.text;
+    if (typeof result !== "string" || !result.trim()) throw new Error("No speech was transcribed. Check the audio and language.");
+    transcript.value = result.trim();
+    changedTranscript();
+    status("speechStatus", "Transcript ready.");
+    completed = true;
+  } catch (error) {
+    status("speechStatus", error.message, true);
+  } finally {
+    setActivity("idle");
+  }
+  if (completed) transcriptionDone();
+}
+
+function loadSpeechSdk() {
+  if (window.SpeechSDK) return Promise.resolve(window.SpeechSDK);
+  if (!sdkLoad) {
+    sdkLoad = new Promise((resolve, reject) => {
+      const script = document.createElement("script");
+      const failed = () => reject(new Error("The Microsoft Speech SDK could not load. Check your connection."));
+      const timer = setTimeout(() => { script.remove(); failed(); }, 15000);
+      script.src = "https://aka.ms/csspeech/jsbrowserpackageraw";
+      script.onload = () => { clearTimeout(timer); window.SpeechSDK ? resolve(window.SpeechSDK) : failed(); };
+      script.onerror = () => { clearTimeout(timer); script.remove(); failed(); };
+      document.head.append(script);
+    }).catch(error => { sdkLoad = null; throw error; });
+  }
+  return sdkLoad;
+}
+
+async function startLive(config) {
+  const sdk = await loadSpeechSdk();
+  const { url, key, language } = config;
+  const regional = url.hostname.match(/^([a-z0-9]+)\.stt\.speech\.microsoft\.com$/i);
+  const speech = regional && url.pathname === "/" && !url.search
+    ? sdk.SpeechConfig.fromSubscription(key, regional[1])
+    : sdk.SpeechConfig.fromEndpoint(url, key);
+  speech.speechRecognitionLanguage = language;
+  const audio = sdk.AudioConfig.fromDefaultMicrophoneInput();
+  let recognizer;
+  try { recognizer = new sdk.SpeechRecognizer(speech, audio); }
+  catch (error) { audio.close(); throw error; }
+
+  let ended = false;
+  let started = false;
+  let stopping = false;
+  const startupTimer = setTimeout(() => finish("Speech connection timed out. Check the endpoint, key and microphone access.", true), 25000);
+  function finish(message, failed = false) {
+    if (ended) return;
+    ended = true;
+    clearTimeout(startupTimer);
+    stopRecording = null;
+    byId("partial").textContent = "";
+    try { recognizer.close(); } finally {
+      audio.close();
+      setActivity("idle");
+      status("speechStatus", message, failed);
+    }
+    if (!failed && started) transcriptionDone();
+  }
+
+  recognizer.sessionStarted = () => {
+    if (ended || stopping || started) return;
+    started = true;
+    clearTimeout(startupTimer);
+    transcript.value = "";
+    changedTranscript();
+    setActivity("recording");
+    status("speechStatus", "Listening to your microphone…");
+  };
+  recognizer.recognizing = (_sender, event) => {
+    if (started && !ended) byId("partial").textContent = event.result.text || "";
+  };
+  recognizer.recognized = (_sender, event) => {
+    if (!ended && started && event.result.reason === sdk.ResultReason.RecognizedSpeech && event.result.text) {
+      byId("partial").textContent = "";
+      transcript.value += (transcript.value ? "\n" : "") + event.result.text;
+      transcript.scrollTop = transcript.scrollHeight;
+      updateControls();
+    }
+  };
+  recognizer.canceled = (_sender, event) => {
+    if (event.reason === sdk.CancellationReason.Error) {
+      const label = sdk.CancellationErrorCode[event.errorCode] || "connection error";
+      finish("Azure Speech stopped (" + label + "). Check the speech key, endpoint, and microphone access.", true);
+    }
+  };
+  recognizer.sessionStopped = () => {
+    if (started && !stopping) finish(transcript.value ? "Transcript ready." : "No speech was transcribed.");
+  };
+  stopRecording = () => {
+    stopping = true;
+    setActivity("stopping");
+    status("speechStatus", "Finishing transcription…");
+    const timer = setTimeout(() => finish("Speech did not finish in time. You can use the text already received.", true), 20000);
+    recognizer.stopContinuousRecognitionAsync(() => {
+      clearTimeout(timer);
+      finish(transcript.value ? "Transcript ready." : "No speech was transcribed.");
+    }, () => {
+      clearTimeout(timer);
+      finish("Speech stopped early. You can use the text already received.", true);
+    });
+  };
+  try {
+    recognizer.startContinuousRecognitionAsync(() => {}, () =>
+      finish("Could not start Azure Speech. Check the speech settings and microphone permission.", true));
+  } catch {
+    finish("Could not start the Azure Speech recognizer.", true);
+  }
+}
+
+async function startRecordedAudio(config) {
+  if (!window.MediaRecorder) throw new Error("This browser does not support audio recording. Choose an audio file instead.");
+  const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+  const chunks = [];
+  let recorder;
+  try {
+    const mimeType = ["audio/webm;codecs=opus", "audio/mp4", "audio/ogg;codecs=opus"]
+      .find(type => MediaRecorder.isTypeSupported(type));
+    recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+    recorder.ondataavailable = event => { if (event.data.size) chunks.push(event.data); };
+    let failed = false;
+    recorder.onerror = () => {
+      failed = true;
+      stream.getTracks().forEach(track => track.stop());
+      stopRecording = null;
+      setActivity("idle");
+      status("speechStatus", "The browser could not finish the recording.", true);
+    };
+    recorder.onstop = () => {
+      stream.getTracks().forEach(track => track.stop());
+      if (failed) return;
+      stopRecording = null;
+      const type = recorder.mimeType || chunks[0]?.type || "";
+      const extension = type.includes("webm") ? "webm" : type.includes("mp4") ? "m4a" : type.includes("ogg") ? "ogg" : "wav";
+      const file = new File(chunks, "meeting-recording." + extension, { type });
+      if (!file.size) {
+        setActivity("idle");
+        status("speechStatus", "No audio was recorded.", true);
+        return;
+      }
+      lastAudio = file;
+      byId("audioFile").value = "";
+      transcribeAudio(file, config);
+    };
+    recorder.start(1000);
+  } catch (error) {
+    stream.getTracks().forEach(track => track.stop());
+    throw error;
+  }
+  stopRecording = () => {
+    setActivity("stopping");
+    if (recorder.state !== "inactive") recorder.stop();
+  };
+  setActivity("recording");
+  status("speechStatus", "Recording your microphone…");
+}
+
+function download(data, name) {
+  const url = URL.createObjectURL(data);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = name;
+  document.body.append(anchor);
+  anchor.click();
+  anchor.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+byId("start").addEventListener("click", async () => {
+  if (activity !== "idle") return;
+  setActivity("starting");
+  status("speechStatus", "Starting… Allow microphone access if prompted.");
+  try {
+    const config = speechConfig();
+    if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
+      throw new Error("Open your published GitHub Pages HTTPS link in a browser with microphone support.");
+    }
+    if (config.mode === "live") await startLive(config);
+    else await startRecordedAudio(config);
+  } catch (error) {
+    const message = error.name === "NotAllowedError" ? "Allow microphone access in your browser and try again." : error.message;
+    status("speechStatus", message, true);
+    setActivity("idle");
+  }
+});
+byId("stop").addEventListener("click", () => stopRecording?.());
+byId("speechMode").addEventListener("change", speechFields);
+byId("summaryMode").addEventListener("change", () => { byId("summarySecret").value = ""; summaryFields(); });
+byId("authMode").addEventListener("change", () => { byId("summarySecret").value = ""; summaryFields(); });
+byId("audioFile").addEventListener("change", event => {
+  lastAudio = event.target.files[0] || null;
+  updateControls();
+});
+byId("transcribeAudio").addEventListener("click", () => {
+  if (activity !== "idle" || !lastAudio) return;
+  try { transcribeAudio(lastAudio, speechConfig()); }
+  catch (error) { status("speechStatus", error.message, true); }
+});
+transcript.addEventListener("input", changedTranscript);
+byId("summarize").addEventListener("click", generateSummary);
+byId("saveAudio").addEventListener("click", () => { if (lastAudio) download(lastAudio, lastAudio.name); });
+byId("saveTranscript").addEventListener("click", () => download(new Blob([transcript.value], { type: "text/plain;charset=utf-8" }), "transcript.txt"));
+byId("saveSummary").addEventListener("click", () => download(new Blob([summary.value], { type: "text/plain;charset=utf-8" }), "summary.txt"));
+window.addEventListener("pageshow", () => {
+  byId("speechKey").value = "";
+  byId("summarySecret").value = "";
+});
+speechFields();
+summaryFields();
+updateControls();
+</script>
+</body>
+</html>
